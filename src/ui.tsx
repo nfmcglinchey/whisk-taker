@@ -7,10 +7,10 @@ export function Sheet({title,onClose,children}:{title:string;onClose:()=>void;ch
  useEffect(()=>{const dialog=ref.current;if(!dialog)return;dialog.showModal();return()=>dialog.close();},[]);
  return <dialog ref={ref} className="sheet" aria-label={title} onCancel={e=>{e.preventDefault();close.current();}} onClick={e=>{if(e.target===ref.current)close.current();}}><div className="sheet-inner"><div className="sheet-heading"><h2>{title}</h2><button type="button" className="outline-icon" aria-label={'Close '+title} onClick={onClose}><X/></button></div>{children}</div></dialog>
 }
-export function Quantity({label,value,onChange,step=1,minimum=1,maximum=10000,reset,resetDisabled=false}:{label:string;value:number;onChange:(n:number)=>void;step?:number;minimum?:number;maximum?:number;reset?:()=>void;resetDisabled?:boolean}){
+export function Quantity({label,value,onChange,step=1,minimum=1,maximum=10000,reset,resetDisabled=false,external}:{label:string;value:number;onChange:(n:number)=>void;step?:number;minimum?:number;maximum?:number;reset?:()=>void;resetDisabled?:boolean;external?:{get:()=>number;subscribe:(f:()=>void)=>()=>void}}){
  const input=useRef<HTMLInputElement>(null),minus=useRef<HTMLButtonElement>(null),plus=useRef<HTMLButtonElement>(null),resetButton=useRef<HTMLButtonElement>(null);
  const config=useRef({value,onChange,step,minimum,maximum,reset,resetDisabled});config.current={value,onChange,step,minimum,maximum,reset,resetDisabled};
- useLayoutEffect(()=>{if(input.current&&document.activeElement!==input.current)input.current.value=String(value);if(minus.current)minus.current.disabled=value<=minimum;if(plus.current)plus.current.disabled=value>=maximum;if(resetButton.current){resetButton.current.hidden=!reset;resetButton.current.disabled=resetDisabled;}});
+ const sync=()=>{const c=config.current,v=external?.get()??c.value;c.value=v;if(input.current&&document.activeElement!==input.current)input.current.value=String(v);if(minus.current)minus.current.disabled=v<=minimum;if(plus.current)plus.current.disabled=v>=maximum;if(resetButton.current){resetButton.current.hidden=!reset;resetButton.current.disabled=external?false:resetDisabled;}};useLayoutEffect(()=>{sync();return external?.subscribe(sync);},[external,value,minimum,maximum,resetDisabled]);
  // This control owns its native text editing state. Its element tree is stable even
  // when the recipe recalculates and renders new quantities elsewhere on the screen.
  return useMemo(()=>{
