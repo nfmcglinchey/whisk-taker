@@ -26,7 +26,13 @@ jobs:
           java-version: '21'
       - run: npm test
       - run: npm run test:emulators
-      - run: npx playwright install --with-deps chromium
+      - name: Prepare Chromium browser
+        run: |
+          if command -v google-chrome >/dev/null 2>&1; then
+            echo "CHROMIUM_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          else
+            npx playwright install --with-deps chromium
+          fi
       - run: npm run test:cloud
       # Emulator build must never be deployed.
       - run: npm run build
