@@ -4,8 +4,15 @@ test.skip(!emulator,'Requires Firebase Auth and Firestore emulators and emulator
 async function open(page:Page){await page.goto('/');await page.getByRole('navigation').getByRole('button',{name:'Settings'}).click();await page.getByText('Family & account',{exact:true}).click();}
 async function register(page:Page,email:string){
  await open(page);await page.getByRole('button',{name:'Create an account',exact:true}).click();
- await page.getByLabel('Email',{exact:true}).fill(email);await page.getByLabel('Password',{exact:true}).fill('TestPassword123!');await page.getByRole('button',{name:'Create account',exact:true}).click();
+ await page.getByLabel('Email',{exact:true}).fill(email);await page.getByLabel('Password',{exact:true}).fill('TestPassword123!');const send=page.waitForResponse(r=>r.url().includes('accounts:sendOobCode')&&r.request().method()==='POST');
+ await page.getByRole('button',{name:'Create account',exact:true}).click();
+ expect((await send).status()).toBe(200);
  await expect(page.getByRole('heading',{name:'Verify your email'})).toBeVisible();
+ await expect(page.getByText('Firebase accepted the verification request. Inbox delivery is not confirmed.')).toBeVisible();
+ await expect(page.getByRole('button',{name:/Send again in/})).toBeDisabled();
+ await page.getByRole('button',{name:"I've verified my email"}).click();
+ await expect(page.getByText('Firebase still shows this email as unverified.')).toBeVisible();
+ await expect(page.getByRole('button',{name:'Create household',exact:true})).toHaveCount(0);
  const res=await page.request.get('http://127.0.0.1:9099/emulator/v1/projects/demo-whisk-taker/oobCodes');
  const data=await res.json();const oob=data.oobCodes.find((c:any)=>c.email===email&&c.requestType==='VERIFY_EMAIL');expect(oob).toBeTruthy();
  // Auth emulator action link verifies the actual SDK-created account.
@@ -24,4 +31,24 @@ test('two real emulator auth accounts invite, join, leave and delete',async({bro
  guest.on('dialog',d=>d.accept());await guest.getByRole('button',{name:'Leave household'}).click();await expect(guest.getByText('No households yet.')).toBeVisible();
  await guest.getByText('Account privacy').click();await guest.getByRole('button',{name:'Delete account'}).click();await expect(guest.getByRole('button',{name:'Sign in',exact:true})).toBeVisible();
  await a.close();await b.close();
+});
+
+test('failed verification request preserves created account and permits explicit retry',async({page})=>{
+ const email='verification-failure-'+Date.now()+'@example.com';
+ await open(page);await page.getByRole('button',{name:'Create an account',exact:true}).click();
+ await page.getByLabel('Email',{exact:true}).fill(email);await page.getByLabel('Password',{exact:true}).fill('TestPassword123!');
+ // Only the emulator request is simulated as a rejected API call.
+ const pattern='**/accounts:sendOobCode?*';
+ await page.route(pattern,route=>route.fulfill({status:400,contentType:'application/json',body:JSON.stringify({error:{code:400,message:'OPERATION_NOT_ALLOWED'}})}));
+ const failed=page.waitForResponse(r=>r.url().includes('accounts:sendOobCode')&&r.request().method()==='POST');
+ await page.getByRole('button',{name:'Create account',exact:true}).click();expect((await failed).status()).toBe(400);
+ await expect(page.getByRole('heading',{name:'Verify your email'})).toBeVisible();
+ await expect(page.getByText('Firebase rejected the request because of its configuration.')).toBeVisible();
+ await expect(page.getByText('auth/operation-not-allowed',{exact:false})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Create household',exact:true})).toHaveCount(0);
+ await page.unroute(pattern);
+ const retry=page.waitForResponse(r=>r.url().includes('accounts:sendOobCode')&&r.request().method()==='POST');
+ await page.getByRole('button',{name:'Send again',exact:true}).click();expect((await retry).status()).toBe(200);
+ await expect(page.getByText('Firebase accepted the verification request. Inbox delivery is not confirmed.')).toBeVisible();
+ await expect(page.getByRole('button',{name:/Send again in/})).toBeDisabled();
 });

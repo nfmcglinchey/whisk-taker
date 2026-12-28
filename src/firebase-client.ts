@@ -13,12 +13,15 @@ export const watchAuth=(cb:(u:User|null)=>void)=>onAuthStateChanged(auth,cb);
 export const login=async(email:string,password:string,register:boolean)=>{
  await setPersistence(auth,browserLocalPersistence);
  const {user}=await (register?createUserWithEmailAndPassword:signInWithEmailAndPassword)(auth,email,password);
- if(register)await sendEmailVerification(user);
  return user;
 };
 export const google=async()=>{await setPersistence(auth,browserLocalPersistence);return signInWithPopup(auth,new GoogleAuthProvider());};
 export const reset=(email:string)=>sendPasswordResetEmail(auth,email);
-export const resend=(user:User)=>sendEmailVerification(user);
+// The SDK resolves when Firebase accepts the request, not when a mailbox receives it.
+export const resend=async(user:User)=>{
+ if(auth.currentUser?.uid!==user.uid)throw Error('Sign in again before requesting verification.');
+ await sendEmailVerification(user);
+};
 export const refresh=async(user:User)=>{await reload(user);await user.getIdToken(true);return user.emailVerified;};
 export const logout=()=>signOut(auth);
 export const deleteAccount=(user:User)=>deleteUser(user);

@@ -6,6 +6,22 @@ import {downloadBlob} from './backup';
 import {repository} from './db';
 import {migrationInventory} from './migration';
 
+type VerificationAttempt={uid:string;at:number;status:'accepted'|'failed';code?:string};
+const cooldownMs=60_000;
+const safeCode=(e:unknown)=>{
+ const code=(e as {code?:unknown})?.code;
+ return typeof code==='string'&&/^auth\/[a-z0-9-]+$/.test(code)?code:'unknown';
+};
+const verificationError=(code:string)=>{
+ switch(code){
+  case 'auth/too-many-requests':return 'Firebase is limiting verification requests. Wait before trying again.';
+  case 'auth/quota-exceeded':return 'Firebase email quota was exceeded. Try again later.';
+  case 'auth/network-request-failed':return 'The request could not be confirmed because of a network problem.';
+  case 'auth/invalid-api-key':case 'auth/app-not-authorized':case 'auth/unauthorized-domain':case 'auth/operation-not-allowed':return 'Firebase rejected the request because of its configuration. Contact the app owner.';
+  case 'auth/user-token-expired':case 'auth/invalid-user-token':return 'Your sign-in session expired. Sign out and sign back in before retrying.';
+  default:return 'Firebase did not confirm the verification request.';
+ }
+};
 const friendly=(e:unknown)=>{
  const code=(e as {code?:string})?.code??'';
  const errors:Record<string,string>={'permission-denied':'Access denied. Check your invitation, verified email and household permissions. If setup is new, the security rules may not be published yet.','auth/invalid-credential':'Email or password is incorrect.','auth/email-already-in-use':'This email already has an account. Sign in instead.','auth/weak-password':'Use a password of at least 6 characters.','auth/requires-recent-login':'Sign out, sign in again, then retry account deletion.','auth/popup-blocked':'Your browser blocked Google sign-in. Try Safari or email sign-in.','auth/popup-closed-by-user':'Google sign-in was closed.','auth/unauthorized-domain':'This website is not authorized for Google sign-in.','auth/network-request-failed':'No connection. Your device cookbook still works.','unavailable':'Cloud service unavailable. Your device cookbook still works.'};
@@ -16,6 +32,15 @@ export default function HouseholdSettings(){
  const [items,setItems]=useState<cloud.Household[]>([]),[selected,setSelected]=useState(''),[members,setMembers]=useState<cloud.Member[]>([]),[invites,setInvites]=useState<cloud.Invite[]>([]);
  const [email,setEmail]=useState(''),[password,setPassword]=useState(''),[register,setRegister]=useState(false),[name,setName]=useState(''),[code,setCode]=useState(''),[recipient,setRecipient]=useState(''),[inviteCode,setInviteCode]=useState('');
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
+ const [attempt,setAttempt]=useState<VerificationAttempt|null>(null),[now,setNow]=useState(Date.now());
+ const activeAttempt=attempt?.uid===user?.uid?attempt:null;
+ const remaining=activeAttempt&&(activeAttempt.status==='accepted'||activeAttempt.code==='auth/too-many-requests')?Math.max(0,Math.ceil((activeAttempt.at+cooldownMs-now)/1000)):0;
+ useEffect(()=>{if(!remaining)return;const timer=window.setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(timer);},[remaining]);
+ async function requestVerification(u:User){
+  try{await cloud.resend(u);setAttempt({uid:u.uid,at:Date.now(),status:'accepted'});}
+  catch(e){setAttempt({uid:u.uid,at:Date.now(),status:'failed',code:safeCode(e)});}
+  finally{setNow(Date.now());}
+ }
  const current=items.find(h=>h.id===selected);
  useEffect(()=>cloud.watchAuth(u=>{setUser(u);setVerified(!!u?.emailVerified);setLoaded(true);setItems([]);setSelected('');setMembers([]);setInvites([]);setInviteCode('');setPassword('');setRegister(false);if(!u)setEmail('');setError('');setMessage('');}),[]);
  useEffect(()=>{const update=()=>setOnline(navigator.onLine);window.addEventListener('online',update);window.addEventListener('offline',update);return()=>{window.removeEventListener('online',update);window.removeEventListener('offline',update);};},[]);
@@ -29,7 +54,7 @@ export default function HouseholdSettings(){
  <p className="cloud-local"><ShieldCheck size={19}/> <span><strong>Device cookbook stays here.</strong> Accounts and household membership are online. Recipes, photos, meals and grocery lists are not synced yet. Keep using Backup &amp; restore to move them.</span></p>
  {!online&&<p role="status" className="notice">Offline — account changes need internet. You can still cook, plan and shop.</p>}
  {error&&<p className="cloud-error" role="alert">{error}</p>}{message&&<p className="notice" role="status">{message}</p>}
- {!loaded?<p>Opening account settings…</p>:!user?<><h4>Use an account (optional)</h4><form className="cloud-form" onSubmit={e=>submit(e,async()=>{await cloud.login(email.trim(),password,register);setPassword('');})}>
+ {!loaded?<p>Opening account settings…</p>:!user?<><h4>Use an account (optional)</h4><form className="cloud-form" onSubmit={e=>submit(e,async()=>{const registering=register;const signedIn=await cloud.login(email.trim(),password,registering);setPassword('');if(registering)await requestVerification(signedIn);})}>
  <label>Email<input type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} required/></label>
  <label>Password<input type="password" minLength={6} autoComplete={register?'new-password':'current-password'} value={password} onChange={e=>setPassword(e.target.value)} required/></label>
  <button className="primary" disabled={disabled}>{register?'Create account':'Sign in'}</button></form>
@@ -37,7 +62,13 @@ export default function HouseholdSettings(){
  <button className="secondary full" disabled={disabled} onClick={()=>void run(async()=>{await cloud.google();})}>Continue with Google</button>
  <p>Prefer no account? Close this panel and use Whisk Taker normally.</p></>:<>
  <div className="cloud-actions"><span className="cloud-email">{user.email??'Signed in'}</span><button className="secondary" disabled={busy} onClick={()=>void run(cloud.logout)}><LogOut size={18}/> Sign out</button></div>
- {!verified?<><h4>Verify your email</h4><p>Open the link in your verification email, then return here.</p><div className="cloud-actions"><button className="primary" disabled={disabled} onClick={()=>void run(async()=>{setVerified(await cloud.refresh(user));})}>I've verified my email</button><button className="secondary" disabled={disabled} onClick={()=>void run(async()=>{await cloud.resend(user);setMessage('Verification email sent.');})}>Send again</button></div></>:<>
+ {!verified?<><h4>Verify your email</h4><p>Open the link in your verification email, then return here. Check Spam, Junk and the address shown above.</p>
+ {activeAttempt&&<div className={activeAttempt.status==='failed'?'cloud-error':'notice'} role={activeAttempt.status==='failed'?'alert':'status'}>
+ <p>{activeAttempt.status==='accepted'?'Firebase accepted the verification request. Inbox delivery is not confirmed.':verificationError(activeAttempt.code??'unknown')}</p>
+ <small>Last request: {new Date(activeAttempt.at).toISOString()} · {activeAttempt.status==='accepted'?'Accepted':activeAttempt.code??'unknown'}</small>
+ </div>}
+ <div className="cloud-actions"><button className="primary" disabled={disabled} onClick={()=>void run(async()=>{const confirmed=await cloud.refresh(user);setVerified(confirmed);if(!confirmed)setMessage('Firebase still shows this email as unverified. Open the verification link first.');})}>I've verified my email</button><button className="secondary" disabled={disabled||remaining>0} onClick={()=>void run(()=>requestVerification(user))}>{remaining>0?'Send again in '+remaining+'s':'Send again'}</button></div>
+ <details className="cloud-privacy"><summary>Email not arriving?</summary><p>Check Spam or Junk and wait a few minutes before requesting another message. If Firebase accepted the request but no message arrives, contact the app owner with the request time and status above. Do not share passwords, verification links or codes. You may also sign out and use Google sign-in with a Google account you control; household access still requires Firebase to confirm the account email.</p></details></>:<>
  <h4>Your households</h4><div className="cloud-actions"><button className="secondary" disabled={disabled} onClick={()=>void run(()=>load(user,selected))}>Refresh households</button></div>
  {items.length>0?<label className="cloud-form">Choose household<select value={selected} onChange={e=>{setSelected(e.target.value);setInviteCode('');}}>{items.map(h=><option value={h.id} key={h.id}>{h.name} · {h.role}</option>)}</select></label>:<p>No households yet. Create one or join with an invitation.</p>}
  {current&&<div className="cloud-house"><h4><Users size={19}/> {current.name}</h4><p>{current.role==='owner'?'You manage this household.':'You are a household member.'}</p>
