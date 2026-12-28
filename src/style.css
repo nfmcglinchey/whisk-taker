@@ -100,3 +100,5 @@ button,summary{touch-action:manipulation}body{background:var(--paper)}.main{padd
 @media(max-width:360px){.brand h1{font-size:1.85rem}.masthead .brand{padding-right:32px}.grocery-screen .inline-form{gap:6px}.grocery-screen .inline-form .primary{padding:8px 10px}.grocery-group{padding:12px}.batch-row .form-row{flex-wrap:wrap}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
 .grocery-undo{position:sticky;top:8px;z-index:2;box-shadow:var(--shadow)}
+.grocery-group .tidy-item details summary::before{content:none}
+.grocery-group .tidy-item:has(details[open]) .check-row{padding-right:52px}
