@@ -1,0 +1,77 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{db}/documents {
+  function verified() { return request.auth != null && request.auth.token.email_verified == true && request.auth.token.email is string; }
+  function self(uid) { return verified() && request.auth.uid == uid; }
+  function house(h) { return /databases/$(db)/documents/households/$(h); }
+  function member(h,u) { return /databases/$(db)/documents/households/$(h)/members/$(u); }
+  function index(h,u) { return /databases/$(db)/documents/users/$(u)/households/$(h); }
+  function invitation(h,i) { return /databases/$(db)/documents/households/$(h)/invitations/$(i); }
+  function active(h) { return exists(house(h)) && get(house(h)).data.keys().hasAll(['ownerUid']); }
+  function belongs(h) { return verified() && active(h) && exists(member(h,request.auth.uid)); }
+  function owner(h) { return belongs(h) && get(house(h)).data.ownerUid == request.auth.uid && get(member(h,request.auth.uid)).data.role == 'owner'; }
+  function nameOK(n) { return n is string && n.size() > 0 && n.size() <= 80; }
+  function tokenOK(i) { return i is string && i.matches('^[a-f0-9]{64}$'); }
+  function recipient(d) { return verified() && d.email == request.auth.token.email.lower(); }
+  function available(d) { return d.usedBy == null && d.expiresAt > request.time; }
+  function indexed(h,u) { return existsAfter(index(h,u)) && getAfter(index(h,u)).data.householdId == h && getAfter(index(h,u)).data.joinedAt == request.time; }
+  match /households/{h} {
+   allow get: if belongs(h);
+   allow list: if false;
+   allow create: if verified() && request.resource.data.keys().hasOnly(['name','ownerUid','createdAt','updatedAt'])
+    && nameOK(request.resource.data.name) && request.resource.data.ownerUid == request.auth.uid
+    && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time
+    && existsAfter(member(h,request.auth.uid)) && getAfter(member(h,request.auth.uid)).data.role == 'owner' && indexed(h,request.auth.uid);
+   allow update: if owner(h) && ((request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name','updatedAt'])
+    && nameOK(request.resource.data.name) && request.resource.data.updatedAt == request.time)
+    || (request.resource.data.keys().hasOnly(['closedAt']) && request.resource.data.closedAt == request.time
+    && !existsAfter(member(h,request.auth.uid)) && !existsAfter(index(h,request.auth.uid))));
+   allow delete: if false;
+   match /members/{u} {
+    allow get: if self(u) || belongs(h);
+    allow list: if belongs(h);
+    allow create: if self(u) && request.resource.data.uid == u && request.resource.data.joinedAt == request.time && indexed(h,u)
+     && ((request.resource.data.keys().hasOnly(['uid','role','joinedAt']) && request.resource.data.role == 'owner'
+       && !exists(house(h)) && existsAfter(house(h)) && getAfter(house(h)).data.ownerUid == u)
+      || (request.resource.data.keys().hasOnly(['uid','role','joinedAt','inviteId']) && request.resource.data.role == 'member'
+       && active(h) && tokenOK(request.resource.data.inviteId)
+       && exists(invitation(h,request.resource.data.inviteId))
+       && recipient(get(invitation(h,request.resource.data.inviteId)).data)
+       && available(get(invitation(h,request.resource.data.inviteId)).data)
+       && getAfter(invitation(h,request.resource.data.inviteId)).data.usedBy == u
+       && getAfter(invitation(h,request.resource.data.inviteId)).data.acceptedAt == request.time));
+    allow update: if false;
+    allow delete: if (self(u) || owner(h)) && !existsAfter(index(h,u))
+      && (resource.data.role == 'member' || (self(u) && existsAfter(house(h)) && getAfter(house(h)).data.keys().hasOnly(['closedAt'])));
+   }
+   match /invitations/{i} {
+    allow get: if active(h) && (owner(h) || recipient(resource.data));
+    allow list: if owner(h);
+    allow create: if owner(h) && tokenOK(i)
+      && request.resource.data.keys().hasOnly(['email','createdBy','createdAt','expiresAt','usedBy','acceptedAt'])
+      && request.resource.data.email is string && request.resource.data.email.size() <= 254
+      && request.resource.data.email.matches('^[^ @]+@[^ @]+[.][^ @]+$')
+      && request.resource.data.email == request.resource.data.email.lower()
+      && request.resource.data.createdBy == request.auth.uid && request.resource.data.createdAt == request.time
+      && request.resource.data.expiresAt is timestamp && request.resource.data.expiresAt > request.time
+      && request.resource.data.expiresAt <= request.time + duration.value(8,'d')
+      && request.resource.data.usedBy == null && request.resource.data.acceptedAt == null;
+    allow update: if active(h) && recipient(resource.data) && available(resource.data)
+      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usedBy','acceptedAt'])
+      && request.resource.data.usedBy == request.auth.uid && request.resource.data.acceptedAt == request.time
+      && !exists(member(h,request.auth.uid)) && existsAfter(member(h,request.auth.uid))
+      && getAfter(member(h,request.auth.uid)).data.inviteId == i && indexed(h,request.auth.uid);
+    allow delete: if owner(h) || (recipient(resource.data) && resource.data.usedBy == request.auth.uid);
+   }
+  }
+  match /users/{u}/households/{h} {
+   allow read: if self(u);
+   allow create: if self(u) && request.resource.data.keys().hasOnly(['householdId','joinedAt'])
+     && request.resource.data.householdId == h && request.resource.data.joinedAt == request.time
+     && existsAfter(house(h)) && existsAfter(member(h,u)) && getAfter(member(h,u)).data.joinedAt == request.time;
+   allow update: if false;
+   allow delete: if (self(u) || owner(h)) && !existsAfter(member(h,u));
+  }
+  match /{document=**} { allow read,write: if false; }
+ }
+}

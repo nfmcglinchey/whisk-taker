@@ -122,3 +122,16 @@ button,summary{touch-action:manipulation}body{background:var(--paper)}.main{padd
 .guide-editor .step-association{border-top:1px solid var(--line);padding:.5rem 0}
 .guide-group{border:0;margin:0;padding:.25rem 0;min-width:0}.guide-group legend{font-weight:600}
 .guide-editor details summary{min-height:44px;display:flex;align-items:center}
+
+/* Optional online household setup; the cookbook remains device-local. */
+.cloud-account{display:grid;gap:14px;margin-top:16px;min-width:0}
+.cloud-account h4{font-size:1rem;margin:4px 0;display:flex;align-items:center;gap:8px}
+.cloud-account p{margin:0;line-height:1.5}
+.cloud-local{display:flex;gap:10px;align-items:flex-start}.cloud-local svg{flex-shrink:0;margin-top:3px}
+.cloud-form{display:grid;gap:9px;min-width:0}.cloud-form label{display:grid;gap:6px;font-weight:600}
+.cloud-form input,.cloud-form select,.cloud-code input{width:100%;min-width:0;min-height:48px;font:inherit;box-sizing:border-box;padding:10px;border-radius:9px;border:1px solid currentColor;background:transparent;color:inherit}
+.cloud-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.cloud-actions button,.cloud-form button,.cloud-members button,.cloud-code button{min-height:44px}
+.cloud-email,.cloud-members span{overflow-wrap:anywhere;min-width:0;flex:1}
+.cloud-house,.cloud-code,.cloud-privacy{border:1px solid currentColor;border-radius:12px;padding:14px;display:grid;gap:12px;min-width:0}
+.cloud-members{list-style:none;padding:0;margin:0;display:grid;gap:8px}.cloud-members li{display:flex;align-items:center;gap:8px}
+.cloud-error{border:1px solid #b85942;padding:12px;border-radius:9px}.cloud-danger{color:inherit;text-decoration:underline;text-decoration-color:#b85942;text-underline-offset:4px}
