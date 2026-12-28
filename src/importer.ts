@@ -3,6 +3,7 @@ import DOMPurify from 'dompurify';
 import JSZip from 'jszip';
 import {blankDraft,meta,type Asset,type Draft,MAX_DOCUMENT} from './db';
 import {DOC_MIME,IMAGE_MIMES} from './backup';
+import {splitPhoto} from './photos';
 const clean=(s:string)=>s.replace(/\u00a0/g,' ').trim();
 const contentType=(type:string)=>type==='image/jpg'?'image/jpeg':type;
 export function dataAsset(name:string,mime:string,base64:string,kind:Asset['kind'],id?:string):Asset{
@@ -99,5 +100,5 @@ export async function importDocx(file:File):Promise<Draft[]>{
   const data=await img.read('base64');if(data.length>MAX_DOCUMENT*1.34){skipped++;return {src:'#unsupported-image'}};
   const a=dataAsset('Word photo '+(images.length+1)+'.'+mime.split('/')[1],mime,data,'photo');images.push(a);return {src:'#wt-'+a.id};
  })});
- const drafts=parseRecipeHtml(result.value,source,images,file.name.replace(/\.docx$/i,'').replace(/_/g,' '));if(skipped)for(const d of drafts)d.notes+='\nImport note: '+skipped+' unsupported or oversized image(s) were retained in the original Word document.';return drafts;
+ const drafts=parseRecipeHtml(result.value,source,images,file.name.replace(/\.docx$/i,'').replace(/_/g,' '));for(const d of drafts){const ids:string[]=[];for(const id of d.photoIds){const a=d.assets.find(x=>x.id===id)!;let panels:Asset[]=[];try{panels=await splitPhoto(a);}catch{/* Keep original if detection or decoding fails. */}if(panels.length){d.assets.push(...panels);ids.push(...panels.map(p=>p.id),id);}else ids.push(id);}d.photoIds=ids;}if(skipped)for(const d of drafts)d.notes+='\nImport note: '+skipped+' unsupported or oversized image(s) were retained in the original Word document.';return drafts;
 }
