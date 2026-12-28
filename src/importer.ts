@@ -3,6 +3,7 @@ import DOMPurify from 'dompurify';
 import JSZip from 'jszip';
 import {blankDraft,meta,type Asset,type Draft,MAX_DOCUMENT} from './db';
 import {DOC_MIME,IMAGE_MIMES} from './backup';
+import {guessPan} from './measure';
 import {splitPhoto} from './photos';
 const clean=(s:string)=>s.replace(/\u00a0/g,' ').trim();
 const contentType=(type:string)=>type==='image/jpg'?'image/jpeg':type;
@@ -59,7 +60,7 @@ export function parseRecipeHtml(html:string,source:Asset,images:Asset[],fallback
   let mode:'unknown'|'ingredients'|'instructions'|'notes'='unknown';let explicit=false;let step='';let grouped=false;const ing:string[]=[],steps:string[]=[],notes:string[]=[];
   const flush=()=>{if(step.trim())steps.push(step.trim());step='';grouped=false;};
   for(let i=0;i<g.length;i++){
-   const b=g[i];let t=b.text;if(!t||i===titleIndex)continue;
+   const b=g[i];let t=b.text;if(b.images.length&&mode==='instructions'){const index=step?steps.length:Math.max(0,steps.length-1);d.stepPhotos={...d.stepPhotos,[index]:[...(Array.isArray(d.stepPhotos?.[index])?d.stepPhotos![index] as string[]:[]),...b.images]};}if(!t||i===titleIndex)continue;
    const flat=t.replace(/\s+/g,' ');
    const servings=flat.match(/\b(?:serves|yield[s]?)\s*:?\s*(\d+)\b|\b(\d+)\s*servings?\b/i);if(servings&&!d.servings)d.servings=Number(servings[1]||servings[2]);
    const total=flat.match(/(?:\btotal(?: time)?\s*:?\s*)?(\d+)(?:\s*[–—-]\s*(\d+))?\s*(min(?:ute)?s?|hours?|hrs?)\b/i);
@@ -83,7 +84,7 @@ export function parseRecipeHtml(html:string,source:Asset,images:Asset[],fallback
    if(mode==='ingredients'&&/^(?:for the|bakery|deli|dairy|produce|pantry|specialty cheese|cooking oils|meat|frozen foods)\b/i.test(flat)){notes.push(flat);continue;}
    notes.push(flat);
   }
-  flush();d.ingredients=ing.join('\n');d.instructions=steps.join('\n');d.notes=notes.join('\n');return d;
+  flush();d.ingredients=ing.join('\n');d.instructions=steps.join('\n');d.notes=notes.join('\n');d.pan=guessPan(d.sourceText);d.coverId=d.photoIds[0];return d;
  });
 }
 export async function importDocx(file:File):Promise<Draft[]>{
@@ -100,5 +101,5 @@ export async function importDocx(file:File):Promise<Draft[]>{
   const data=await img.read('base64');if(data.length>MAX_DOCUMENT*1.34){skipped++;return {src:'#unsupported-image'}};
   const a=dataAsset('Word photo '+(images.length+1)+'.'+mime.split('/')[1],mime,data,'photo');images.push(a);return {src:'#wt-'+a.id};
  })});
- const drafts=parseRecipeHtml(result.value,source,images,file.name.replace(/\.docx$/i,'').replace(/_/g,' '));for(const d of drafts){const ids:string[]=[];for(const id of d.photoIds){const a=d.assets.find(x=>x.id===id)!;let panels:Asset[]=[];try{panels=await splitPhoto(a);}catch{/* Keep original if detection or decoding fails. */}if(panels.length){d.assets.push(...panels);ids.push(...panels.map(p=>p.id),id);}else ids.push(id);}d.photoIds=ids;}if(skipped)for(const d of drafts)d.notes+='\nImport note: '+skipped+' unsupported or oversized image(s) were retained in the original Word document.';return drafts;
+ const drafts=parseRecipeHtml(result.value,source,images,file.name.replace(/\.docx$/i,'').replace(/_/g,' '));for(const d of drafts){const ids:string[]=[];for(const id of d.photoIds){const a=d.assets.find(x=>x.id===id)!;let panels:Asset[]=[];try{panels=await splitPhoto(a);}catch{/* Keep original if detection or decoding fails. */}if(panels.length){d.assets.push(...panels);ids.push(...panels.map(p=>p.id),id);const steps=d.instructions.split(/\n/).filter(Boolean);if(panels.length===steps.length+1){d.stepPhotos={...d.stepPhotos,...Object.fromEntries(panels.slice(1).map((p,i)=>[i,[p.id]]))};}if(d.coverId===id)d.coverId=panels[0].id;}else ids.push(id);}d.photoIds=ids;}if(skipped)for(const d of drafts)d.notes+='\nImport note: '+skipped+' unsupported or oversized image(s) were retained in the original Word document.';return drafts;
 }
