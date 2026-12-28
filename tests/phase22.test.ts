@@ -9,6 +9,8 @@ test('dual quantities scale once; original values are preserved; temperatures ar
  expect(parseIngredient('2 tbsp (28 g) butter')?.amounts).toHaveLength(2);
  expect(scaledText('Butter — 100 g — 7 tbsp',.5)).toBe('Butter — 50 g — 3 ½ tbsp');
  expect(parseIngredient(scaledText('2 tbsp (28 g) butter',2))?.amounts[0].n).toBe(4);
+ expect(displayIngredient('450 g cooked chicken',2,'both')).toEqual({main:'900 g cooked chicken',secondary:'≈ 31 ¾ oz'});
+ expect(displayIngredient('Butter — 100 g — 7 tbsp',.5,'both')).toEqual({main:'50 g Butter',secondary:'3 ½ tbsp'});
  expect(displayIngredient('1 cup all-purpose flour',1,'both').secondary).toBe('≈ 120 g');
  expect(displayIngredient('½ cup mystery ingredient',2,'metric').main).toContain('236.59 mL');
  expect(instructionDisplay('Add 2 tbsp butter. Bake at 350°F.',['2 tbsp butter'],2,'both')).toContain('4 tbsp butter');

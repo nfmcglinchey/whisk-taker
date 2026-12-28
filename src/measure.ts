@@ -49,10 +49,10 @@ export function displayIngredient(raw:string,factor:number,preference:Units):{ma
   if(!m){if(a.dim==='volume'&&gramsPerCup[p.key]&&p.key!=='whole milk')m={n:a.n*a.factor/236.5882365*gramsPerCup[p.key],unit:'g',dim:'mass',factor:1};else m={n:a.n*a.factor,unit:a.dim==='mass'?'g':'mL',dim:a.dim,factor:1};approximate=true;}
   const usText=fmt(us.n*factor,us.unit),metrText=fmt(m.n*factor,m.unit);
   // Keep original ingredient text/style as primary at original scale, to retain qualifiers and compatibility.
-  const primary=preference==='metric'?metrText:usText;
+  const primary=preference==='metric'||(preference==='both'&&metric(a))?metrText:usText;
   const original=preference==='both'&&factor===1?raw:primary+' '+p.name;
   const alt=metric(a)?usText:metrText;
-  return {main:original,secondary:preference==='both'?(p.amounts.length===1?(approximate?'≈ ':'')+alt:factor!==1?metrText:undefined):undefined};
+  return {main:original,secondary:preference==='both'?(p.amounts.length===1?(approximate?'≈ ':'')+alt:factor!==1?alt:undefined):undefined};
  }
  return {main:factor===1?raw:fmt(a.n*factor,a.unit)+' '+p.name};
 }
