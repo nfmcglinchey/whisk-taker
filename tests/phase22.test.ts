@@ -30,3 +30,8 @@ test('independent carts, local meals, eater profiles, backup, resize and remove 
  expect((await repo.groceries())[0].parts).toHaveLength(2);await repo.resizeBatch(m.id,4);expect(groceryLabel((await repo.groceries())[0].parts)).toBe('3 cups milk');expect(await second.groceries()).toHaveLength(0);
  await repo.setUnits('metric');const b=validateBackup(JSON.parse(JSON.stringify(await repo.exportBackup())));await repo.removeBatch('extra');expect(groceryLabel((await repo.groceries())[0].parts)).toBe('2 cups milk');await repo.restoreBackup(b);expect(await repo.getUnits()).toBe('metric');expect(await repo.meals()).toHaveLength(1);expect(await repo.eaters()).toHaveLength(1);expect((await repo.groceries())[0].parts).toHaveLength(2);await db.delete();await other.delete();
 });
+test('v3 backup survives v4 restore with old cover order and purchased groceries intact',async()=>{
+ const db=new CookbookDB('v3-restore-'+crypto.randomUUID()),r=createRepository(db);await initialize(db);await r.addGroceries([{text:'100 g flour'}]);const g=(await r.groceries())[0];await r.updateGrocery(g.id,{checked:true});
+ const b=await r.exportBackup();const legacy={...b,version:3,recipes:b.recipes.map(x=>({...x,schemaVersion:3})),groceries:b.groceries?.map(x=>({...x,schemaVersion:3}))};delete legacy.eaters;delete legacy.meals;delete legacy.kitchen;delete legacy.units;
+ await r.restoreBackup(validateBackup(legacy));expect((await r.groceries())[0].checked).toBe(true);expect(await r.getUnits()).toBe('both');expect(await r.list()).toHaveLength(3);await db.delete();
+});
