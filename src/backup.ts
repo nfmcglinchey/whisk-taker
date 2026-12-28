@@ -32,6 +32,7 @@ export function validateBackup(value:unknown):Backup{
  if(value.portions!==undefined&&(!obj(value.portions)||Object.entries(value.portions).some(([k,v])=>!id(k)||!integer(v,10000)||Number(v)<1)))throw new Error('Invalid saved portions.');
  if(value.householdSize!==undefined&&(!integer(value.householdSize,10000)||value.householdSize<1)||value.householdAuto!==undefined&&typeof value.householdAuto!=='boolean')throw new Error('Invalid household settings.');
  if(recipes.some(r=>r.equipment!==undefined&&!strings(r.equipment,1000)||r.preparation!==undefined&&!strings(r.preparation,1000)))throw new Error('Invalid preparation checklist.');
+ if(recipes.some(r=>r.guideVersion!==undefined&&r.guideVersion!==1||r.photoAssignmentsEdited!==undefined&&typeof r.photoAssignmentsEdited!=='boolean'||r.ingredientGroups!==undefined&&(!obj(r.ingredientGroups)||Object.entries(r.ingredientGroups).some(([k,v])=>!/^\d+$/.test(k)||Number(k)>=r.ingredients.length||!str(v,160)))||r.stepIngredients!==undefined&&(!obj(r.stepIngredients)||Object.entries(r.stepIngredients).some(([k,v])=>!/^\d+$/.test(k)||Number(k)>=r.instructions.length||!Array.isArray(v)||v.some(i=>!integer(i,r.ingredients.length-1))))||r.stepReferences!==undefined&&(!obj(r.stepReferences)||Object.entries(r.stepReferences).some(([k,v])=>!/^\d+$/.test(k)||Number(k)>=r.instructions.length||!strings(v,160)))))throw new Error('Invalid cooking step associations.');
  if(value.version===2)return {...value,categories:[],groceries:[]} as unknown as Backup;
  return value as Backup;
 }

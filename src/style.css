@@ -107,3 +107,18 @@ button,summary{touch-action:manipulation}body{background:var(--paper)}.main{padd
 .cookware-suggestion p{margin:6px 0}.cookware-suggestion small{display:block;color:var(--muted)}
 .before-start .check-row{padding:4px 0;min-height:48px}.before-start h3{margin:12px 0 4px}
 .week-share{margin:0 0 12px 8px}.menu-preview{font-size:16px;width:100%;padding:12px;box-sizing:border-box;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:10px;resize:vertical}
+/* Source-linked cooking cards */
+.ingredient-group-heading{list-style:none;display:block!important;padding:.8rem 0 .3rem!important;border-bottom:0!important}
+.ingredient-group-heading h3{font:600 1rem system-ui;margin:0;color:var(--ink)}
+.step-guide>li{padding:1rem .25rem 1.25rem;margin:0 0 .75rem;line-height:1.55}
+.step-content{min-width:0;width:100%}.step-content h3{font-size:1.12rem;margin:0 0 .6rem}
+.step-content .step-photo-zoom{margin:.25rem 0 .8rem;width:100%}
+.step-ingredient-box,.step-prepared{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:.75rem .9rem;margin:.5rem 0 .9rem}
+.step-ingredient-box h4,.step-ingredient-box h5{margin:0 0 .4rem;font-size:.98rem}.step-ingredient-box h5{margin-top:.7rem;font-size:.9rem}
+.step-ingredient-box ul,.step-prepared ul{list-style:disc;padding-left:1.15rem;margin:0;font-size:.95em}
+.step-ingredient-box ul li,.step-prepared ul li{display:list-item!important;border:0!important;padding:.22rem 0!important;min-height:0!important}
+.step-ingredient-box ul li:before,.step-prepared ul li:before{content:none!important}
+.step-instruction{margin:.6rem 0 0}.step-prepared strong{font-size:.9rem}
+.guide-editor .step-association{border-top:1px solid var(--line);padding:.5rem 0}
+.guide-group{border:0;margin:0;padding:.25rem 0;min-width:0}.guide-group legend{font-weight:600}
+.guide-editor details summary{min-height:44px;display:flex;align-items:center}
