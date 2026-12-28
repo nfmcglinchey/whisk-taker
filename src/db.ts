@@ -1,19 +1,20 @@
+import type {RecipeKind} from './recipe-kind';
 import {type Pan,type Units,validPan,scaledText} from './measure';
 import Dexie, { type Table } from 'dexie';
 import {builtinCategories,departments,guessDepartment,parseQuantity,type GroceryPart,type Department} from './grocery';
 export type Theme='light'|'dark'|'system';
 export interface RecordMeta {id:string;schemaVersion:1|2|3|4;createdAt:string;updatedAt:string;deletedAt:string|null;syncState:'local'|'pending'|'synced';revision:number}
 export interface Ingredient {id:string; text:string}
-export interface Recipe extends RecordMeta {title:string;minutes:number;servings:number;category:string;photo:'orzo'|'tenders'|'pie'|null;ingredients:Ingredient[];instructions:string[];favorite:boolean;demo:boolean;collectionIds:string[];photoIds:string[];sourceId:string|null;notes:string;sourceText:string;stepPhotos?:Record<string,string|string[]>;pan?:Pan;coverId?:string}
+export interface Recipe extends RecordMeta {title:string;minutes:number;servings:number;category:string;photo:'orzo'|'tenders'|'pie'|null;ingredients:Ingredient[];instructions:string[];favorite:boolean;demo:boolean;collectionIds:string[];photoIds:string[];sourceId:string|null;notes:string;sourceText:string;stepPhotos?:Record<string,string|string[]>;pan?:Pan;coverId?:string;kind?:RecipeKind;yieldText?:string}
 export interface Asset extends RecordMeta {kind:'photo'|'document';name:string;mime:string;data:string;size:number}
 export interface Collection extends RecordMeta {name:string}
 export interface Category extends RecordMeta {name:string}
 export interface Grocery extends RecordMeta {parts:GroceryPart[];department:Department;checked:boolean}
 export interface Setting {id:string;value:Theme|boolean|Units}
-export interface Eater extends RecordMeta {name:string}
+export interface Eater extends RecordMeta {name:string;usual?:boolean}
 export interface Meal extends RecordMeta {day:string;title:string;recipeId:string|null;servings:number;eaterIds:string[];guests:number}
 export interface KitchenPan extends RecordMeta {name:string;pan:Pan}
-export interface Draft {id?:string;title:string;minutes:number;servings:number;category:string;ingredients:string;instructions:string;notes:string;collectionIds:string[];photoIds:string[];sourceId:string|null;sourceText:string;assets:Asset[];photo:Recipe['photo'];demo?:boolean;stepPhotos?:Record<string,string|string[]>;pan?:Pan;coverId?:string}
+export interface Draft {id?:string;title:string;minutes:number;servings:number;category:string;ingredients:string;instructions:string;notes:string;collectionIds:string[];photoIds:string[];sourceId:string|null;sourceText:string;assets:Asset[];photo:Recipe['photo'];demo?:boolean;stepPhotos?:Record<string,string|string[]>;pan?:Pan;coverId?:string;kind?:RecipeKind;yieldText?:string}
 export const MAX_DOCUMENT=30*1024*1024;
 export const MAX_BACKUP=150*1024*1024;
 export const newId=()=>crypto.randomUUID();
@@ -51,7 +52,7 @@ export function createRepository(database:CookbookDB){
  list,collections,categories,groceries,eaters,meals,kitchen,asset:(id:string)=>database.assets.get(id),assets:async()=> (await database.assets.toArray()).filter(a=>!a.deletedAt),
  getUnits:async()=>((await database.settings.get('units'))?.value||'both') as Units,
  setUnits:(value:Units)=>database.settings.put({id:'units',value}),
- async saveEater(name:string,id?:string){name=name.trim();if(!name||name.length>80)throw new Error('Enter a name.');const old=id?await database.eaters.get(id):undefined;const r:Eater={...(old||meta()),...(old?revise(old):{}),name};await database.eaters.put(r);return r;},
+ async saveEater(name:string,id?:string,usual?:boolean){name=name.trim();if(!name||name.length>80)throw new Error('Enter a name.');const old=id?await database.eaters.get(id):undefined;const r:Eater={...(old||meta()),...(old?revise(old):{}),name,usual:usual??old?.usual??true};await database.eaters.put(r);return r;},
  async removeEater(id:string){const r=await database.eaters.get(id);if(r)await database.eaters.update(id,{...revise(r),deletedAt:now()});},
  async savePan(name:string,pan:Pan){if(!name.trim()||!validPan(pan))throw new Error('Enter valid cookware dimensions.');const r:KitchenPan={...meta(),name:name.trim(),pan};await database.kitchen.put(r);return r;},
  async removePan(id:string){const r=await database.kitchen.get(id);if(r)await database.kitchen.update(id,{...revise(r),deletedAt:now()});},
@@ -72,7 +73,7 @@ export function createRepository(database:CookbookDB){
    const validCollections=(await database.collections.bulkGet(d.collectionIds)).filter(c=>c&&!c.deletedAt).map(c=>c!.id);
    const name=d.category.trim()||'Uncategorized';if(name.length>100)throw new Error('Category name is too long.');const existingCategory=[...builtinCategories,...(await categories()).map(c=>c.name)].find(c=>normalize(c)===normalize(name));if(!existingCategory)await database.categories.add({...meta(),name});
    const stepPhotos=Object.fromEntries(Object.entries(d.stepPhotos||{}).filter(([index])=>/^\d+$/.test(index)&&Number(index)<steps.length).map(([i,ids])=>[i,[...new Set(Array.isArray(ids)?ids:[ids])].filter(id=>photoIds.includes(id))]));
-   const unused=[...(old?.ingredients||[])];const recipe:Recipe={...(old||meta()),...revise(old||{...meta(),revision:0}),id:old?.id||newId(),title,minutes:d.minutes,servings:d.servings,category:existingCategory||name,photo:d.photo,ingredients:ingredients.map(text=>{const i=unused.findIndex(x=>x.text===text);return i>=0?unused.splice(i,1)[0]:{id:newId(),text}}),instructions:steps,stepPhotos,coverId:d.coverId&&photoIds.includes(d.coverId)?d.coverId:photoIds[0],pan:validPan(d.pan)?d.pan:undefined,favorite:old?.favorite||false,demo:old?.demo||false,collectionIds:[...new Set(validCollections)],photoIds,sourceId:d.sourceId,notes:d.notes.trim(),sourceText:d.sourceText};
+   const unused=[...(old?.ingredients||[])];const recipe:Recipe={...(old||meta()),...revise(old||{...meta(),revision:0}),id:old?.id||newId(),title,minutes:d.minutes,servings:d.servings,kind:d.kind,yieldText:d.yieldText?.trim().slice(0,160),category:existingCategory||name,photo:d.photo,ingredients:ingredients.map(text=>{const i=unused.findIndex(x=>x.text===text);return i>=0?unused.splice(i,1)[0]:{id:newId(),text}}),instructions:steps,stepPhotos,coverId:d.coverId&&photoIds.includes(d.coverId)?d.coverId:photoIds[0],pan:validPan(d.pan)?d.pan:undefined,favorite:old?.favorite||false,demo:old?.demo||false,collectionIds:[...new Set(validCollections)],photoIds,sourceId:d.sourceId,notes:d.notes.trim(),sourceText:d.sourceText};
    await database.recipes.put(recipe);return recipe;
   });
  },

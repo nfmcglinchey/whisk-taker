@@ -1,3 +1,4 @@
+import {findYield} from './recipe-kind';
 import mammoth from 'mammoth';
 import DOMPurify from 'dompurify';
 import JSZip from 'jszip';
@@ -62,7 +63,7 @@ export function parseRecipeHtml(html:string,source:Asset,images:Asset[],fallback
   for(let i=0;i<g.length;i++){
    const b=g[i];let t=b.text;if(b.images.length&&mode==='instructions'){const index=step?steps.length:Math.max(0,steps.length-1);d.stepPhotos={...d.stepPhotos,[index]:[...(Array.isArray(d.stepPhotos?.[index])?d.stepPhotos![index] as string[]:[]),...b.images]};}if(!t||i===titleIndex)continue;
    const flat=t.replace(/\s+/g,' ');
-   const servings=flat.match(/\b(?:serves|yield[s]?)\s*:?\s*(\d+)\b|\b(\d+)\s*servings?\b/i);if(servings&&!d.servings)d.servings=Number(servings[1]||servings[2]);
+   const servings=flat.match(/\b(?:serves|yield[s]?)\s*:?\s*(\d+)\b|\b(\d+)\s*servings?\b/i);if(servings&&!d.servings&&!findYield(flat))d.servings=Number(servings[1]||servings[2]);
    const total=flat.match(/(?:\btotal(?: time)?\s*:?\s*)?(\d+)(?:\s*[–—-]\s*(\d+))?\s*(min(?:ute)?s?|hours?|hrs?)\b/i);
    if(mode==='unknown'&&total&&(/servings?|to make|total|cook time|prep time|\boven\b|^\d+\s*(?:min(?:ute)?s?|hours?)$/i.test(flat))){d.minutes=Math.max(d.minutes,Number(total[2]||total[1])*(/hour|hr/i.test(total[3])?60:1));notes.push(flat);continue;}
    if(ingredientHeader.test(flat)||/\bKroger\b|\bshopping list\b/i.test(flat)&&flat.length<80){flush();mode='ingredients';explicit=true;continue;}
@@ -84,7 +85,7 @@ export function parseRecipeHtml(html:string,source:Asset,images:Asset[],fallback
    if(mode==='ingredients'&&/^(?:for the|bakery|deli|dairy|produce|pantry|specialty cheese|cooking oils|meat|frozen foods)\b/i.test(flat)){notes.push(flat);continue;}
    notes.push(flat);
   }
-  flush();d.ingredients=ing.join('\n');d.instructions=steps.join('\n');d.notes=notes.join('\n');d.pan=guessPan(d.sourceText);d.coverId=d.photoIds[0];return d;
+  flush();d.ingredients=ing.join('\n');d.instructions=steps.join('\n');d.notes=notes.join('\n');d.yieldText=findYield(d.sourceText);d.pan=guessPan(d.sourceText);d.coverId=d.photoIds[0];return d;
  });
 }
 export async function importDocx(file:File):Promise<Draft[]>{
