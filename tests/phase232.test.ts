@@ -1,0 +1,41 @@
+import 'fake-indexeddb/auto';
+import {test,expect} from 'vitest';
+import {displayIngredient,scaledText,parseIngredient,instructionDisplay,guessPan,cookwareSuggestion} from '../src/measure';
+import {CookbookDB,createRepository,initialize,blankDraft,meta} from '../src/db';
+import {recipeParts} from '../src/phase22';
+import {validateBackup} from '../src/backup';
+import {menuICS,menuText} from '../src/menu-share';
+import {inferPreparation} from '../src/preparation';
+test('Strata-style ingredient alternatives, qualifiers, fractions, ranges and dual measures scale without altering cooking times',()=>{
+ expect(displayIngredient('300 g day-old brioche or challah',.5,'both').main).toBe('150 g day-old brioche or challah');
+ expect(scaledText('300 g day-old brioche or challah',2)).toBe('600 g day-old brioche or challah');
+ expect(scaledText('1 lb breakfast sausage',1.5)).toBe('1 ½ lb breakfast sausage');
+ expect(scaledText('2 cups sharp cheddar (divided)',.5)).toBe('1 cup sharp cheddar (divided)');
+ expect(scaledText('2–3 tbsp butter',2)).toBe('4–6 tbsp butter');
+ expect(scaledText('2–3 large eggs',2)).toBe('4–6 large eggs');
+ expect(scaledText('300 g (10.58 oz) day-old brioche or challah',2)).toContain('600 g');
+ expect(parseIngredient('Brioche or challah — 300 g — 10.58 oz')?.amounts).toHaveLength(2);
+ expect(displayIngredient('Salt to taste',2,'both').main).toBe('Salt to taste');
+ expect(instructionDisplay('Add 2 tbsp butter and 1 cup milk. Bake at 350°F for 45 minutes.',['2 tbsp butter','1 cup milk'],2,'both')).toContain('4 tbsp butter and 2 cups milk. Bake at 350°F (177°C) for 45 minutes.');
+ const p=guessPan('Use a 9×13-inch baking dish')!;expect(p.width*p.length).toBe(117);
+ expect(cookwareSuggestion(p,.5,[]).label).toContain('8 × 8');
+ expect(cookwareSuggestion(p,2,[]).label).toContain('2 × original dish');
+ expect(cookwareSuggestion(p,1,[{name:'My casserole',pan:p}]).label).toBe('My casserole');
+});
+test('meal and recipe portion changes reconcile checked and unchecked contributions, preserve manual items, and undo across reload',async()=>{
+ const name='phase232-'+crypto.randomUUID();let db=new CookbookDB(name),repo=createRepository(db);await initialize(db);
+ const r=await repo.save({...blankDraft(),title:'Strata fixture',servings:8,ingredients:'300 g day-old brioche or challah\n1 lb breakfast sausage',instructions:'Brown sausage in skillet. Refrigerate overnight. Bake in a 9×13-inch baking dish.',equipment:['Skillet','Baking dish'],preparation:['Refrigerate overnight']});
+ await repo.setHousehold(4);await repo.setHouseholdAuto(true);await expect(repo.setHousehold(2.5)).rejects.toThrow();await repo.addGroceries(recipeParts(r,8));await repo.addGroceries([{text:'1 lb breakfast sausage'}]);
+ const original=(await repo.groceries()).find(x=>x.parts.some(p=>p.text.includes('brioche')))!;await repo.updateGrocery(original.id,{checked:true});await repo.resizeBatch(r.id,16);
+ let rows=await repo.groceries();expect(rows.find(x=>x.id===original.id)?.parts[0].text).toBe('300 g day-old brioche or challah');expect(rows.find(x=>x.parts.some(p=>p.additional))?.parts[0].text).toBe('300 g day-old brioche or challah');expect(rows.flatMap(x=>x.parts).filter(p=>!p.recipeId)).toEqual([{text:'1 lb breakfast sausage'}]);
+ await repo.resizeBatch(r.id,12);rows=await repo.groceries();expect(rows.find(x=>x.parts.some(p=>p.additional))?.parts[0].text).toBe('150 g day-old brioche or challah');await repo.clearChecked();await repo.resizeBatch(r.id,16);expect((await repo.groceries()).find(x=>x.parts.some(p=>p.additional))?.parts[0].text).toBe('300 g day-old brioche or challah');
+ const m=await repo.saveMeal({title:r.title,day:'2026-12-29',recipeId:r.id,servings:4,eaterIds:[],guests:0,time:'18:00'});await repo.addGroceries(recipeParts(r,4,m.id));await repo.saveMeal({...m,servings:8},m.id);expect((await repo.groceries()).flatMap(x=>x.parts).find(p=>p.batchId===m.id&&p.text.includes('brioche'))?.text).toBe('300 g day-old brioche or challah');
+ await expect(repo.saveMeal({...m,servings:1.5},m.id)).rejects.toThrow();await repo.removeMeal(m.id);expect((await repo.groceries()).flatMap(x=>x.parts).some(p=>p.batchId===m.id)).toBe(false);
+ db.close();db=new CookbookDB(name);repo=createRepository(db);await repo.undoMeal(m.id);expect((await repo.meals()).find(x=>x.id===m.id)?.servings).toBe(8);expect((await repo.groceries()).flatMap(x=>x.parts).some(p=>p.batchId===m.id)).toBe(true);expect(await repo.getHousehold()).toBe(4);
+ const b=validateBackup(JSON.parse(JSON.stringify(await repo.exportBackup())));await repo.restoreBackup(b);expect(await repo.getHousehold()).toBe(4);expect((await repo.list()).find(x=>x.id===r.id)?.equipment).toEqual(['Skillet','Baking dish']);expect(await repo.getRecipePortion(r.id)).toBe(16);await db.delete();
+});
+test('equipment and preparation extraction and standards-compatible menu calendar output',()=>{
+ const p=inferPreparation({instructions:['Brown sausage in a skillet. Whisk eggs in a mixing bowl.','Refrigerate overnight. Preheat the oven.'],ingredients:'300 g bread\n2 cups cheese'});expect(p.equipment).toEqual(expect.arrayContaining(['Skillet','Mixing bowl','Whisk','Oven','Kitchen scale','Measuring cups and spoons']));expect(p.preparation).toContain('Refrigerate overnight.');
+ const m={...meta('event1'),title:'Dinner, family; menu',day:'2026-12-29',recipeId:'r',servings:4,eaterIds:[],guests:0,time:'18:30'};const ics=menuICS([m,{...m,id:'event2',time:undefined}],new Date('2026-12-28T00:00:00Z'));
+ expect(ics).toContain('UID:event1@whisk-taker.local\r\n');expect(ics).toContain('DTSTART:20261229T183000');expect(ics).toContain('DTEND;VALUE=DATE:20261230');expect(ics).toContain('SUMMARY:Dinner\\, family\\; menu');expect(menuText([m])).toContain('4 servings');
+});

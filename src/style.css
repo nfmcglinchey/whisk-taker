@@ -102,3 +102,8 @@ button,summary{touch-action:manipulation}body{background:var(--paper)}.main{padd
 .grocery-undo{position:sticky;top:8px;z-index:2;box-shadow:var(--shadow)}
 .grocery-group .tidy-item details summary::before{content:none}
 .grocery-group .tidy-item:has(details[open]) .check-row{padding-right:52px}
+/* Phase 2.3.2: calm, visible preparation and sharing actions */
+.cookware-suggestion{margin-top:14px;padding:12px;border-radius:12px;background:var(--soft)}
+.cookware-suggestion p{margin:6px 0}.cookware-suggestion small{display:block;color:var(--muted)}
+.before-start .check-row{padding:4px 0;min-height:48px}.before-start h3{margin:12px 0 4px}
+.week-share{margin:0 0 12px 8px}.menu-preview{font-size:16px;width:100%;padding:12px;box-sizing:border-box;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:10px;resize:vertical}

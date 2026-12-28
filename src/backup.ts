@@ -29,6 +29,9 @@ export function validateBackup(value:unknown):Backup{
  if(recipes.some(r=>(r.kind!==undefined&&!['meal','component'].includes(r.kind))||(r.yieldText!==undefined&&!str(r.yieldText,160))))throw new Error('Invalid recipe type or yield.');
  if(recipes.some(r=>(r.coverId!==undefined&&!r.photoIds.includes(r.coverId))||(r.pan!==undefined&&!validPan(r.pan))))throw new Error('Invalid recipe cover or cookware.');
  if(value.version===4&&(!['both','us','metric'].includes(value.units)||!Array.isArray(value.eaters)||!Array.isArray(value.meals)||!Array.isArray(value.kitchen)||!value.eaters.every((e:any)=>metadata(e)&&str(e.name,80))||!value.meals.every((m:any)=>metadata(m)&&str(m.title,160)&&str(m.day,10)&&/^\d{4}-\d{2}-\d{2}$/.test(m.day)&&(m.recipeId===null||id(m.recipeId))&&Number.isFinite(m.servings)&&m.servings>=1&&m.servings<=10000&&strings(m.eaterIds,200)&&integer(m.guests,10000))||!value.kitchen.every((k:any)=>metadata(k)&&str(k.name,100)&&validPan(k.pan))||!unique(value.eaters)||!unique(value.meals)||!unique(value.kitchen)))throw new Error('Invalid local planner or kitchen records.');
+ if(value.portions!==undefined&&(!obj(value.portions)||Object.entries(value.portions).some(([k,v])=>!id(k)||!integer(v,10000)||Number(v)<1)))throw new Error('Invalid saved portions.');
+ if(value.householdSize!==undefined&&(!integer(value.householdSize,10000)||value.householdSize<1)||value.householdAuto!==undefined&&typeof value.householdAuto!=='boolean')throw new Error('Invalid household settings.');
+ if(recipes.some(r=>r.equipment!==undefined&&!strings(r.equipment,1000)||r.preparation!==undefined&&!strings(r.preparation,1000)))throw new Error('Invalid preparation checklist.');
  if(value.version===2)return {...value,categories:[],groceries:[]} as unknown as Backup;
  return value as Backup;
 }
