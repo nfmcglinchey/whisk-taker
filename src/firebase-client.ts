@@ -20,7 +20,8 @@ export const reset=(email:string)=>sendPasswordResetEmail(auth,email);
 // The SDK resolves when Firebase accepts the request, not when a mailbox receives it.
 export const resend=async(user:User)=>{
  if(auth.currentUser?.uid!==user.uid)throw Error('Sign in again before requesting verification.');
- await sendEmailVerification(user);
+ // A web action link returns to the existing PWA; no mobile Dynamic Links or Hosting required.
+ await sendEmailVerification(user,{url:emulator?window.location.origin+'/':'https://nfmcglinchey.github.io/whisk-taker/',handleCodeInApp:false});
 };
 export const refresh=async(user:User)=>{await reload(user);await user.getIdToken(true);return user.emailVerified;};
 export const logout=()=>signOut(auth);

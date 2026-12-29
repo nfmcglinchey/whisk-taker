@@ -6,7 +6,7 @@ async function register(page:Page,email:string){
  await open(page);await page.getByRole('button',{name:'Create an account',exact:true}).click();
  await page.getByLabel('Email',{exact:true}).fill(email);await page.getByLabel('Password',{exact:true}).fill('TestPassword123!');const send=page.waitForResponse(r=>r.url().includes('accounts:sendOobCode')&&r.request().method()==='POST');
  await page.getByRole('button',{name:'Create account',exact:true}).click();
- expect((await send).status()).toBe(200);
+ const sent=await send;expect(sent.status()).toBe(200);expect(sent.request().postDataJSON().continueUrl).toBe('http://127.0.0.1:4173/');
  await expect(page.getByRole('heading',{name:'Verify your email'})).toBeVisible();
  await expect(page.getByText('Firebase accepted the verification request. Inbox delivery is not confirmed.')).toBeVisible();
  await expect(page.getByRole('button',{name:/Send again in/})).toBeDisabled();
@@ -51,4 +51,23 @@ test('failed verification request preserves created account and permits explicit
  await page.getByRole('button',{name:'Send again',exact:true}).click();expect((await retry).status()).toBe(200);
  await expect(page.getByText('Firebase accepted the verification request. Inbox delivery is not confirmed.')).toBeVisible();
  await expect(page.getByRole('button',{name:/Send again in/})).toBeDisabled();
+});
+
+test('verification status and cooldown survive closing settings and reloading, then refresh on return',async({page})=>{
+ const email='verification-return-'+Date.now()+'@example.com';await open(page);
+ await page.getByRole('button',{name:'Create an account',exact:true}).click();
+ await page.getByLabel('Email',{exact:true}).fill(email);await page.getByLabel('Password',{exact:true}).fill('TestPassword123!');
+ await page.getByRole('button',{name:'Create account',exact:true}).click();
+ await expect(page.getByText('Firebase accepted the verification request. Inbox delivery is not confirmed.')).toBeVisible();
+ await page.getByText('Family & account',{exact:true}).click();await page.getByText('Family & account',{exact:true}).click();
+ await expect(page.getByRole('button',{name:/Send again in/})).toBeDisabled();
+ await open(page);
+ await expect(page.getByText('Firebase accepted the verification request. Inbox delivery is not confirmed.')).toBeVisible();
+ await expect(page.getByRole('button',{name:/Send again in/})).toBeDisabled();
+ const codes=await (await page.request.get('http://127.0.0.1:9099/emulator/v1/projects/demo-whisk-taker/oobCodes')).json();
+ const action=codes.oobCodes.find((c:any)=>c.email===email&&c.requestType==='VERIFY_EMAIL');expect(action).toBeTruthy();
+ const result=await page.request.post('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:update?key=demo-key',{data:{oobCode:action.oobCode}});expect(result.ok()).toBe(true);
+ // Reopening the panel simulates returning from a separate mail browser.
+ await page.getByText('Family & account',{exact:true}).click();await page.getByText('Family & account',{exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Your households'})).toBeVisible();
 });

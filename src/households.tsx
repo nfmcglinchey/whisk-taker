@@ -5,9 +5,8 @@ import * as cloud from './firebase-client';
 import {downloadBlob} from './backup';
 import {repository} from './db';
 import {migrationInventory} from './migration';
+import {readAttempt,writeAttempt,clearAttempt,remainingSeconds,type VerificationAttempt} from './verification';
 
-type VerificationAttempt={uid:string;at:number;status:'accepted'|'failed';code?:string};
-const cooldownMs=60_000;
 const safeCode=(e:unknown)=>{
  const code=(e as {code?:unknown})?.code;
  return typeof code==='string'&&/^auth\/[a-z0-9-]+$/.test(code)?code:'unknown';
@@ -34,16 +33,29 @@ export default function HouseholdSettings(){
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
  const [attempt,setAttempt]=useState<VerificationAttempt|null>(null),[now,setNow]=useState(Date.now());
  const activeAttempt=attempt?.uid===user?.uid?attempt:null;
- const remaining=activeAttempt&&(activeAttempt.status==='accepted'||activeAttempt.code==='auth/too-many-requests')?Math.max(0,Math.ceil((activeAttempt.at+cooldownMs-now)/1000)):0;
+ const remaining=remainingSeconds(activeAttempt,now);
  useEffect(()=>{if(!remaining)return;const timer=window.setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(timer);},[remaining]);
  async function requestVerification(u:User){
-  try{await cloud.resend(u);setAttempt({uid:u.uid,at:Date.now(),status:'accepted'});}
-  catch(e){setAttempt({uid:u.uid,at:Date.now(),status:'failed',code:safeCode(e)});}
-  finally{setNow(Date.now());}
+  const prior=readAttempt(u.uid);
+  if(remainingSeconds(prior)>0){setAttempt(prior);setNow(Date.now());return;}
+  let result:VerificationAttempt;
+  try{
+   if(await cloud.refresh(u)){clearAttempt(u.uid);setVerified(true);return;}
+   await cloud.resend(u);result={uid:u.uid,at:Date.now(),status:'accepted'};
+  }catch(e){result={uid:u.uid,at:Date.now(),status:'failed',code:safeCode(e)};}
+  writeAttempt(result);setAttempt(result);setNow(Date.now());
  }
  const current=items.find(h=>h.id===selected);
- useEffect(()=>cloud.watchAuth(u=>{setUser(u);setVerified(!!u?.emailVerified);setLoaded(true);setItems([]);setSelected('');setMembers([]);setInvites([]);setInviteCode('');setPassword('');setRegister(false);if(!u)setEmail('');setError('');setMessage('');}),[]);
+ useEffect(()=>cloud.watchAuth(u=>{setUser(u);setVerified(!!u?.emailVerified);setAttempt(u?readAttempt(u.uid):null);setNow(Date.now());setLoaded(true);setItems([]);setSelected('');setMembers([]);setInvites([]);setInviteCode('');setPassword('');setRegister(false);if(!u)setEmail('');setError('');setMessage('');}),[]);
  useEffect(()=>{const update=()=>setOnline(navigator.onLine);window.addEventListener('online',update);window.addEventListener('offline',update);return()=>{window.removeEventListener('online',update);window.removeEventListener('offline',update);};},[]);
+ // Returning from a mail app should recheck the real Firebase record, not request another email.
+ useEffect(()=>{if(!user||verified||!online)return;let alive=true;let checking=false;
+  const recheck=async()=>{if(checking||document.visibilityState!=='visible'||cloud.auth.currentUser?.uid!==user.uid)return;checking=true;
+   try{if(await cloud.refresh(user)&&alive&&cloud.auth.currentUser?.uid===user.uid){clearAttempt(user.uid);setVerified(true);}}catch{/* Explicit check reports errors. */}finally{checking=false;}
+  };
+  void recheck();window.addEventListener('focus',recheck);document.addEventListener('visibilitychange',recheck);
+  return()=>{alive=false;window.removeEventListener('focus',recheck);document.removeEventListener('visibilitychange',recheck);};
+ },[user,verified,online]);
  const run=async(fn:()=>Promise<void>)=>{setBusy(true);setError('');setMessage('');try{await fn();}catch(e){setError(friendly(e));}finally{setBusy(false);}};
  async function load(u:User,preferred=''){const list=await cloud.households(u);if(cloud.auth.currentUser?.uid!==u.uid)return;setItems(list);setSelected(list.some(h=>h.id===preferred)?preferred:list[0]?.id??'');}
  useEffect(()=>{let alive=true;if(user&&verified&&online){cloud.households(user).then(list=>{if(alive&&cloud.auth.currentUser?.uid===user.uid){setItems(list);setSelected(v=>list.some(h=>h.id===v)?v:list[0]?.id??'');}}).catch(e=>{if(alive)setError(friendly(e));});}return()=>{alive=false;};},[user,verified,online]);
@@ -62,13 +74,13 @@ export default function HouseholdSettings(){
  <button className="secondary full" disabled={disabled} onClick={()=>void run(async()=>{await cloud.google();})}>Continue with Google</button>
  <p>Prefer no account? Close this panel and use Whisk Taker normally.</p></>:<>
  <div className="cloud-actions"><span className="cloud-email">{user.email??'Signed in'}</span><button className="secondary" disabled={busy} onClick={()=>void run(cloud.logout)}><LogOut size={18}/> Sign out</button></div>
- {!verified?<><h4>Verify your email</h4><p>Open the link in your verification email, then return here. Check Spam, Junk and the address shown above.</p>
+ {!verified?<><h4>Verify your email</h4><p>Open the newest verification email, follow its link, then return here. We check automatically when you return. Check Spam, Junk and the address shown above.</p>
  {activeAttempt&&<div className={activeAttempt.status==='failed'?'cloud-error':'notice'} role={activeAttempt.status==='failed'?'alert':'status'}>
  <p>{activeAttempt.status==='accepted'?'Firebase accepted the verification request. Inbox delivery is not confirmed.':verificationError(activeAttempt.code??'unknown')}</p>
  <small>Last request: {new Date(activeAttempt.at).toISOString()} · {activeAttempt.status==='accepted'?'Accepted':activeAttempt.code??'unknown'}</small>
  </div>}
- <div className="cloud-actions"><button className="primary" disabled={disabled} onClick={()=>void run(async()=>{const confirmed=await cloud.refresh(user);setVerified(confirmed);if(!confirmed)setMessage('Firebase still shows this email as unverified. Open the verification link first.');})}>I've verified my email</button><button className="secondary" disabled={disabled||remaining>0} onClick={()=>void run(()=>requestVerification(user))}>{remaining>0?'Send again in '+remaining+'s':'Send again'}</button></div>
- <details className="cloud-privacy"><summary>Email not arriving?</summary><p>Check Spam or Junk and wait a few minutes before requesting another message. If Firebase accepted the request but no message arrives, contact the app owner with the request time and status above. Do not share passwords, verification links or codes. You may also sign out and use Google sign-in with a Google account you control; household access still requires Firebase to confirm the account email.</p></details></>:<>
+ <div className="cloud-actions"><button className="primary" disabled={disabled} onClick={()=>void run(async()=>{const confirmed=await cloud.refresh(user);setVerified(confirmed);if(confirmed)clearAttempt(user.uid);if(!confirmed)setMessage('Firebase still shows this email as unverified. Open the verification link first.');})}>I've verified my email</button><button className="secondary" disabled={disabled||remaining>0} onClick={()=>void run(()=>requestVerification(user))}>{remaining>0?'Send again in '+remaining+'s':'Send again'}</button></div>
+ <details className="cloud-privacy"><summary>Email not arriving?</summary><p>Check Spam or Junk and allow time for delivery before requesting another message. If a link says expired, first check your verification status here; if still unverified, request one new email and use the newest link. If Firebase accepted the request but no message arrives, contact the app owner with the request time and status above. Do not share passwords, verification links or codes. You may also sign out and use Google sign-in with a Google account you control; household access still requires Firebase to confirm the account email.</p></details></>:<>
  <h4>Your households</h4><div className="cloud-actions"><button className="secondary" disabled={disabled} onClick={()=>void run(()=>load(user,selected))}>Refresh households</button></div>
  {items.length>0?<label className="cloud-form">Choose household<select value={selected} onChange={e=>{setSelected(e.target.value);setInviteCode('');}}>{items.map(h=><option value={h.id} key={h.id}>{h.name} · {h.role}</option>)}</select></label>:<p>No households yet. Create one or join with an invitation.</p>}
  {current&&<div className="cloud-house"><h4><Users size={19}/> {current.name}</h4><p>{current.role==='owner'?'You manage this household.':'You are a household member.'}</p>
