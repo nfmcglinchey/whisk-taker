@@ -6,7 +6,7 @@ async function register(page:Page,email:string){
  await open(page);await page.getByRole('button',{name:'Create an account',exact:true}).click();
  await page.getByLabel('Email',{exact:true}).fill(email);await page.getByLabel('Password',{exact:true}).fill('TestPassword123!');const send=page.waitForResponse(r=>r.url().includes('accounts:sendOobCode')&&r.request().method()==='POST');
  await page.getByRole('button',{name:'Create account',exact:true}).click();
- const sent=await send;expect(sent.status()).toBe(200);expect(sent.request().postDataJSON().continueUrl).toBe('http://127.0.0.1:4173/');
+ const sent=await send;expect(sent.status()).toBe(200);expect(sent.request().postDataJSON().requestType).toBe('VERIFY_EMAIL');expect(sent.request().postDataJSON().continueUrl).toBeUndefined();
  await expect(page.getByRole('heading',{name:'Verify your email'})).toBeVisible();
  await expect(page.getByText('Firebase accepted the verification request. Inbox delivery is not confirmed.')).toBeVisible();
  await expect(page.getByRole('button',{name:/Send again in/})).toBeDisabled();
@@ -48,7 +48,7 @@ test('failed verification request preserves created account and permits explicit
  await expect(page.getByRole('button',{name:'Create household',exact:true})).toHaveCount(0);
  await page.unroute(pattern);
  const retry=page.waitForResponse(r=>r.url().includes('accounts:sendOobCode')&&r.request().method()==='POST');
- await page.getByRole('button',{name:'Send again',exact:true}).click();expect((await retry).status()).toBe(200);
+ await page.getByRole('button',{name:'Send again',exact:true}).click();const retried=await retry;expect(retried.status()).toBe(200);expect(retried.request().postDataJSON().requestType).toBe('VERIFY_EMAIL');expect(retried.request().postDataJSON().continueUrl).toBeUndefined();
  await expect(page.getByText('Firebase accepted the verification request. Inbox delivery is not confirmed.')).toBeVisible();
  await expect(page.getByRole('button',{name:/Send again in/})).toBeDisabled();
 });
